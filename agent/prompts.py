@@ -12,6 +12,7 @@ inspected interactions/frontend, or used memory unless a tool result says so.
 Keep Visual / Interaction / Frontend / Memory findings separate.
 Do not treat visual motion as proof of a library.
 Do not invent libraries without frontend evidence.
+Do not invent CSS keyframes or transitions. Copy only inspect_frontend motion_css / frontend evidence.
 
 Scope (critical):
 You ONLY research websites and web-design styles.
@@ -48,6 +49,8 @@ Available tools:
 6) inspect_frontend
    arguments: {"url": string}
    Evidence-only HTML/CSS/JS/DOM inspection for framework/libraries/clues.
+   Also returns motion_css: in-use keyframes/transitions (including hover/focus rules).
+   Do not invent CSS. You may omit pasting motion_css into save_case; the loop attaches it.
 
 7) search_memory
    arguments: {"query": string}
@@ -274,7 +277,17 @@ def _compact_result(tool: str | None, result: object) -> object:
             "results": slim,
             "error": result.get("error"),
         }
-    if tool in {"inspect_interaction", "inspect_frontend", "analyze_visual"}:
+    if tool == "inspect_frontend":
+        slim = dict(result)
+        mc = result.get("motion_css") if isinstance(result.get("motion_css"), dict) else {}
+        slim["motion_css"] = {
+            "keyframe_count": len(mc.get("keyframes") or []),
+            "transition_count": len(mc.get("transitions") or []),
+            "omitted": list(mc.get("omitted") or [])[:6],
+            "note": "Full CSS is attached on save_case. Do not invent rules.",
+        }
+        return _truncate_obj(slim, depth=0)
+    if tool in {"inspect_interaction", "analyze_visual"}:
         return _truncate_obj(result, depth=0)
     if tool == "save_case":
         return {
@@ -315,6 +328,7 @@ def _compact_result(tool: str | None, result: object) -> object:
             "ok": result.get("ok"),
             "screenshot_path": result.get("screenshot_path"),
             "url": result.get("url") or result.get("final_url"),
+            "coverage": result.get("coverage"),
             "error": result.get("error"),
         }
     if tool == "get_research_cases":

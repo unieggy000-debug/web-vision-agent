@@ -49,6 +49,24 @@ def main() -> None:
                 {"name": "Three.js", "evidence": ["data-engine=three.js"]},
                 {"name": "GuessLib", "confidence": "low", "evidence": []},
             ],
+            "motion_css": {
+                "keyframes": [
+                    {
+                        "name": "fadeIn",
+                        "css": "@keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }",
+                        "used_by": [".hero"],
+                    }
+                ],
+                "transitions": [
+                    {
+                        "selector": "button.cta:hover",
+                        "css": "button.cta:hover { transform: scale(1.05); }",
+                        "duration": "0.3s",
+                        "triggers": ["hover"],
+                    }
+                ],
+                "omitted": [],
+            },
         },
         "replication": {"prompt": "Full-screen WebGL hero"},
     }
@@ -62,6 +80,9 @@ def main() -> None:
     assert "GuessLib" not in en
     assert "Next.js" in en
     assert "Three.js" in en
+    assert "@keyframes fadeIn" in en
+    assert "button.cta:hover" in en
+    assert "## Motion CSS" in en
     assert "If a library is not listed here" in en
     assert "## Typography" in en
     assert "Oversized type" in en
@@ -70,6 +91,7 @@ def main() -> None:
         lang="en",
     )
     assert "## Typography" not in empty
+    assert "## Motion CSS" not in empty
     assert "example.com" in zh
     source = inspect.getsource(assemble_replication_prompt)
     assert "chat.completions" not in source

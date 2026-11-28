@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urldefrag, urlparse, urlunparse
@@ -15,6 +16,8 @@ from tools.embedding import (
     embed_text,
 )
 from tools.supabase_client import get_supabase
+from tools.visual_handoff import read_visual_artifact
+from tools.security import redact_data, redact_text, safe_url
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CASES_DIR = PROJECT_ROOT / "data" / "cases"
@@ -57,7 +60,7 @@ def _ensure_cases_dir() -> None:
 
 
 def normalize_url(url: str) -> str:
-    raw = (url or "").strip()
+    raw = safe_url((url or "").strip(), keep_public_query=True)
     if not raw:
         return ""
     no_frag, _ = urldefrag(raw)
@@ -96,7 +99,7 @@ def _safe_error(exc: BaseException) -> str:
         text,
     )
     text = re.sub(r"sb_publishable_[A-Za-z0-9_\-]+", "[redacted-key]", text)
-    return text
+    return redact_text(text)
 
 
 def _has_research_content(case: dict) -> bool:
@@ -126,6 +129,55 @@ def _has_research_content(case: dict) -> bool:
     if screenshots:
         return True
     return False
+
+
+def _normalize_motion_css(raw: object) -> dict | None:
+    """Keep motion CSS as a nested JSON object; drop empty payloads."""
+    if not isinstance(raw, dict):
+        return None
+    keyframes: list[dict] = []
+    for item in raw.get("keyframes") or []:
+        if not isinstance(item, dict):
+            continue
+        css = str(item.get("css") or "").strip()
+        if not css:
+            continue
+        used_by = [str(x).strip() for x in (item.get("used_by") or []) if str(x).strip()]
+        keyframes.append(
+            {
+                "name": str(item.get("name") or "").strip(),
+                "css": css,
+                "used_by": used_by[:5],
+            }
+        )
+    transitions: list[dict] = []
+    for item in raw.get("transitions") or []:
+        if not isinstance(item, dict):
+            continue
+        css = str(item.get("css") or "").strip()
+        if not css:
+            continue
+        triggers = [
+            str(t).strip().lower()
+            for t in (item.get("triggers") or [])
+            if str(t).strip()
+        ]
+        transitions.append(
+            {
+                "selector": str(item.get("selector") or "").strip(),
+                "css": css,
+                "duration": str(item.get("duration") or "").strip(),
+                "triggers": triggers or ["rest"],
+            }
+        )
+    omitted = [str(x).strip() for x in (raw.get("omitted") or []) if str(x).strip()]
+    if not keyframes and not transitions and not omitted:
+        return None
+    return {
+        "keyframes": keyframes,
+        "transitions": transitions,
+        "omitted": omitted,
+    }
 
 
 def _normalize_case(raw: dict, case_id: str, url_normalized: str) -> dict:
@@ -177,6 +229,13 @@ def _normalize_case(raw: dict, case_id: str, url_normalized: str) -> dict:
             "difficulty": str(replication.get("difficulty") or ""),
         },
     }
+    motion_css = _normalize_motion_css(frontend.get("motion_css"))
+    if isinstance(visual.get("analysis_coverage"), dict):
+        out["visual"]["analysis_coverage"] = visual["analysis_coverage"]
+    if isinstance(visual.get("segment_observations"), list):
+        out["visual"]["segment_observations"] = visual["segment_observations"]
+    if motion_css:
+        out["frontend"]["motion_css"] = motion_css
 
     related_cases = raw.get("related_cases")
     if related_cases is None:
@@ -188,12 +247,43 @@ def _normalize_case(raw: dict, case_id: str, url_normalized: str) -> dict:
         out["replication"]["related_cases"] = related_cases
     if relation:
         out["replication"]["relation"] = str(relation)
-    return out
+    if isinstance(replication.get("evidence_provenance"), dict):
+        out["replication"]["evidence_provenance"] = replication["evidence_provenance"]
+    clean = redact_data(out)
+    clean["url"] = url_normalized
+    return clean
+
+
+def _attach_local_visual_evidence(payload: dict) -> dict:
+    """Persist the actual vision scope even when the Agent omits it from save_case."""
+    screenshots = payload.get("screenshots")
+    if not isinstance(screenshots, list):
+        return payload
+    for entry in screenshots:
+        if not isinstance(entry, str):
+            continue
+        artifact = read_visual_artifact(entry)
+        if not artifact or not isinstance(artifact.get("visual_evidence"), dict):
+            continue
+        evidence = artifact["visual_evidence"]
+        visual = payload.get("visual") if isinstance(payload.get("visual"), dict) else {}
+        visual = dict(visual)
+        visual["analysis_coverage"] = evidence
+        visual["segment_observations"] = [
+            {"segment_id": item.get("segment_id"), "screenshot_path": item.get("screenshot_path"),
+             "page_interval": item.get("page_interval"), "observation": item.get("observation")}
+            for item in evidence.get("analyzed_segments", []) if isinstance(item, dict)
+        ]
+        selected = [x.get("screenshot_path") for x in evidence.get("analyzed_segments", [])
+                    if isinstance(x, dict) and isinstance(x.get("screenshot_path"), str)]
+        return {**payload, "visual": visual,
+                "screenshots": list(dict.fromkeys([*screenshots, *selected]))}
+    return payload
 
 
 def _result_case_fields(case: dict) -> dict:
     """Fields that help the Agent compare a candidate against history."""
-    return {
+    return redact_data({
         "id": case.get("id") or "",
         "title": case.get("title") or "",
         "url": case.get("url") or "",
@@ -205,7 +295,7 @@ def _result_case_fields(case: dict) -> dict:
         "replication": case.get("replication")
         if isinstance(case.get("replication"), dict)
         else {},
-    }
+    })
 
 
 def _fetch_all_cases() -> list[dict]:
@@ -221,7 +311,7 @@ def _fetch_all_cases() -> list[dict]:
     out: list[dict] = []
     for row in rows:
         if isinstance(row, dict):
-            out.append(row)
+            out.append(redact_data(row))
     return out
 
 
@@ -254,20 +344,9 @@ def _find_by_url(url: str) -> dict | None:
 
 
 def _next_case_id() -> str:
+    """Generate independent IDs for parallel workers; legacy IDs remain readable."""
     day = datetime.now(timezone.utc).strftime("%Y%m%d")
-    prefix = f"case_{day}_"
-    max_n = 0
-    try:
-        for case in _fetch_all_cases():
-            cid = str(case.get("id") or "")
-            if not cid.startswith(prefix):
-                continue
-            suffix = cid[len(prefix) :]
-            if suffix.isdigit():
-                max_n = max(max_n, int(suffix))
-    except Exception:
-        pass
-    return f"{prefix}{max_n + 1:03d}"
+    return f"case_{day}_{secrets.token_hex(6)}"
 
 
 def _vector_literal(vec: list[float]) -> str:
@@ -369,14 +448,13 @@ def save_case(case: dict | None = None, **kwargs) -> dict:
 
         existing = _find_by_url(url_normalized)
         if existing:
-            emb = update_case_embedding(str(existing.get("id") or ""), existing)
             return {
                 "ok": True,
                 "saved": False,
                 "reason": "duplicate_url",
                 "existing_case_id": existing.get("id") or "",
-                "embedding_ok": bool(emb.get("ok")),
-                "embedding_error": None if emb.get("ok") else emb.get("error"),
+                "embedding_ok": None,
+                "embedding_error": None,
                 "error": None,
             }
 
@@ -391,7 +469,7 @@ def save_case(case: dict | None = None, **kwargs) -> dict:
         except Exception:
             case_id = _next_case_id()
 
-        normalized = _normalize_case(payload, case_id, url_normalized)
+        normalized = _normalize_case(_attach_local_visual_evidence(payload), case_id, url_normalized)
         client = get_supabase()
         try:
             client.table(TABLE).insert(normalized).execute()
@@ -399,13 +477,16 @@ def save_case(case: dict | None = None, **kwargs) -> dict:
             msg = str(exc).lower()
             if "duplicate" in msg or "unique" in msg or "23505" in msg:
                 again = _find_by_url(url_normalized)
-                return {
-                    "ok": True,
-                    "saved": False,
-                    "reason": "duplicate_url",
-                    "existing_case_id": (again or {}).get("id") or "",
-                    "error": None,
-                }
+                if again:
+                    return {
+                        "ok": True,
+                        "saved": False,
+                        "reason": "duplicate_url",
+                        "existing_case_id": again.get("id") or "",
+                        "embedding_ok": None,
+                        "embedding_error": None,
+                        "error": None,
+                    }
             raise
 
         emb = update_case_embedding(case_id, normalized)
@@ -415,6 +496,7 @@ def save_case(case: dict | None = None, **kwargs) -> dict:
             "case_id": case_id,
             "storage": "supabase",
             "embedding_ok": bool(emb.get("ok")),
+            "visual_analysis_status": normalized["visual"].get("analysis_coverage", {}).get("analysis_status", "unknown"),
             "error": None,
         }
         if not emb.get("ok"):
@@ -603,6 +685,7 @@ def _public_case_view(row: dict, *, truncate: bool = True) -> dict:
         if isinstance(row.get("replication"), dict)
         else {},
     }
+    case = redact_data(case)
     if truncate:
         return {
             "id": case["id"],

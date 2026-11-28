@@ -17,3 +17,11 @@ data/*
 reports/runs/
 reports/html/
 reports/*.md
+
+# Local-only design notes (do not publish)
+docs/internal/
+
+# V0.3 local batch artifacts and traces
+reports/batches/
+reports/traces/
+reports/diagnostics/

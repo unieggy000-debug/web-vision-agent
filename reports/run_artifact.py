@@ -6,15 +6,18 @@ Never raises to the Agent Loop.
 from __future__ import annotations
 
 import json
+import hashlib
 import re
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from tools.security import redact_data, redact_text
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RUNS_DIR = PROJECT_ROOT / "reports" / "runs"
 SCHEMA_VERSION = 1
+MAX_FINAL_SUMMARY_CHARS = 32_000
 
 
 def utc_now_iso() -> str:
@@ -65,10 +68,13 @@ def _tool_ok(result: Any) -> bool | None:
     if result.get("status") in {
         "finish_rejected",
         "finish_validation_exhausted",
+        "partial_coverage",
         "stopped_repeated_actions",
         "max_steps_reached",
         "emergency_step_ceiling",
         "llm_error",
+        "invalid_model_response",
+        "tool_error",
         "cancelled",
     }:
         return False
@@ -98,7 +104,7 @@ def _summary_preview(state: Any) -> str:
     else:
         text = str(final)
     text = " ".join(text.split())
-    return text[:400]
+    return redact_text(text)[:400]
 
 
 def _scrub_text(text: str) -> str:
@@ -147,6 +153,11 @@ def build_run_artifact(
     report_paths = list(getattr(state, "report_paths", None) or [])
     report_errors = _scrub_report_errors(list(getattr(state, "report_errors", None) or []))
     history = list(getattr(state, "history", None) or [])
+    final = getattr(state, "final_result", None) or {}
+    full_summary = redact_text(
+        str(final.get("summary") or final.get("message") or "")
+        if isinstance(final, dict) else str(final)
+    )
 
     artifact: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
@@ -162,6 +173,7 @@ def build_run_artifact(
         "researched_urls": list(getattr(state, "researched_urls", None) or []),
         "skipped_urls": list(getattr(state, "skipped_urls", None) or []),
         "saved_case_ids": list(getattr(state, "saved_case_ids", None) or []),
+        "reused_case_ids": list(getattr(state, "reused_case_ids", None) or []),
         "report_paths": report_paths,
         "report_errors": report_errors,
         "finish_validation": {
@@ -169,10 +181,25 @@ def build_run_artifact(
             "last": getattr(state, "last_finish_validation", None),
         },
         "final_summary_preview": _summary_preview(state),
+        "final_summary": full_summary[:MAX_FINAL_SUMMARY_CHARS],
+        "final_summary_truncated": len(full_summary) > MAX_FINAL_SUMMARY_CHARS,
+        "final_summary_sha256": hashlib.sha256(full_summary.encode("utf-8")).hexdigest(),
         "tool_trace": _tool_trace(history),
+        "task_id": getattr(state, "task_id", "") or None,
+        "batch_id": getattr(state, "batch_id", "") or None,
+        "trace_path": getattr(state, "trace_path", None),
+        "json_parse_failures": getattr(state, "json_parse_failures", 0),
+        "tool_mode": getattr(state, "tool_mode", "json"),
+        "tool_call_schema_failures": getattr(state, "tool_call_schema_failures", 0),
+        "token_usage": getattr(state, "token_usage", None),
+        "token_usage_scope": "decision_llm_only",
+        "vision_token_usage": None,
+        "estimated_api_cost_usd": None,
+        "business_pass": None,
+        "business_pass_reason": None,
         "artifact_path": None,
     }
-    return artifact
+    return redact_data(artifact)
 
 
 def write_run_artifact(artifact: dict[str, Any] | None) -> dict[str, Any]:
@@ -191,7 +218,7 @@ def write_run_artifact(artifact: dict[str, Any] | None) -> dict[str, Any]:
         path = RUNS_DIR / f"{safe_id}.json"
         rel = _rel_posix(path)
 
-        payload = dict(artifact)
+        payload = redact_data(dict(artifact))
         payload["run_id"] = run_id
         payload["artifact_path"] = rel
 

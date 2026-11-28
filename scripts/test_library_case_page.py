@@ -25,7 +25,21 @@ def main() -> None:
         "screenshots": [],
         "visual": {"style": "CARD_ONLY_STYLE_SENTENCE", "color": "Black and red"},
         "interaction": {"hover": "Scales on hover."},
-        "frontend": {"libraries": [{"name": "GuessLib", "evidence": []}]},
+        "frontend": {
+            "libraries": [{"name": "GuessLib", "evidence": []}],
+            "motion_css": {
+                "keyframes": [],
+                "transitions": [
+                    {
+                        "selector": "button.cta:hover",
+                        "css": "button.cta:hover { transform: scale(1.05); }",
+                        "duration": "0.3s",
+                        "triggers": ["hover"],
+                    }
+                ],
+                "omitted": [],
+            },
+        },
         "replication": {},
     }
     tmp = ROOT / "data" / "_tmp_index_case.json"
@@ -42,6 +56,14 @@ def main() -> None:
     assert "只复刻能看见的效果，不要编造库或 CSS" not in html
     assert "CARD_ONLY_STYLE_SENTENCE" in html
     assert "Scales on hover" in html
+    assert "button.cta:hover" in html
+    assert "transform: scale(1.05)" in html
+    assert "Motion CSS" in html or "动画 CSS" in html
+    # CSS lives in its own code box, not inside the hover analysis box.
+    hover_box = ""
+    if "Scales on hover" in html:
+        hover_box = html.split("Scales on hover")[0][-800:]
+    assert "button.cta:hover" not in hover_box
     assert 'class="js-lang"' in html
     assert "facet-prompt" in html
     assert html.count("prompt-code") >= 4

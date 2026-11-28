@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from playwright.sync_api import sync_playwright
+from tools.url_safety import assert_final_page_url, install_navigation_guard, validate_public_url
 
 TEXT_LIMIT = 2000
 GOTO_TIMEOUT_MS = 15_000
@@ -25,7 +26,11 @@ def open_page(url: str) -> dict:
             "error": "Empty URL.",
         }
 
-    url = url.strip()
+    try:
+        url = validate_public_url(url, resolve_dns=True)
+    except ValueError as exc:
+        return {"url": "", "final_url": "", "title": "", "ok": False,
+                "text": "", "error": f"Unsafe URL: {exc}"}
     playwright = None
     browser = None
 
@@ -33,10 +38,11 @@ def open_page(url: str) -> dict:
         playwright = sync_playwright().start()
         browser = playwright.chromium.launch(headless=True)
         page = browser.new_page()
+        install_navigation_guard(page)
         page.goto(url, wait_until="domcontentloaded", timeout=GOTO_TIMEOUT_MS)
 
         title = page.title() or ""
-        final_url = page.url or ""
+        final_url = assert_final_page_url(page)
         try:
             raw_text = page.locator("body").inner_text(timeout=5_000)
         except Exception:

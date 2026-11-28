@@ -30,6 +30,7 @@ from reports.style_categories import (
     normalize_style_assignments,
 )
 from tools.memory import get_research_cases
+from tools.security import redact_text
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 REPORTS_DIR = PROJECT_ROOT / "reports"
@@ -241,7 +242,7 @@ def write_report_markdown(
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     slug = _slugify(title)
     path = REPORTS_DIR / f"report_{stamp}_{slug}.md"
-    path.write_text(markdown, encoding="utf-8")
+    path.write_text(redact_text(markdown), encoding="utf-8")
     return path
 
 
@@ -255,7 +256,7 @@ def write_report_html(
     stamp = stamp or datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     slug = _slugify(title)
     path = HTML_DIR / f"report_{stamp}_{slug}.html"
-    path.write_text(html_text, encoding="utf-8")
+    path.write_text(redact_text(html_text), encoding="utf-8")
     return path
 
 

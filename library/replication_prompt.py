@@ -24,6 +24,7 @@ _SECTION_ORDER = (
     ("scroll", "Scroll", "滚动"),
     ("hover", "Hover and cursor", "悬停与光标"),
     ("other", "Other interaction", "其他互动"),
+    ("motion_css", "Motion CSS (observed on page)", "页面上读到的动画 CSS"),
     ("frontend", "Frontend evidence (confirmed only)", "已确认的前端证据"),
 )
 
@@ -90,6 +91,51 @@ def _frontend_block(frontend: dict[str, Any], lang: str) -> str:
     return "\n".join(unique + [disclaimer])
 
 
+def format_motion_css(motion_css: Any, *, lang: str = "en") -> str:
+    """Plain-text CSS block for the case page and Full Prompt. No LLM."""
+    if not isinstance(motion_css, dict):
+        return ""
+    lines: list[str] = []
+    for kf in motion_css.get("keyframes") or []:
+        if not isinstance(kf, dict):
+            continue
+        css = str(kf.get("css") or "").strip()
+        if not css:
+            continue
+        lines.append(css)
+        used = [str(x).strip() for x in (kf.get("used_by") or []) if str(x).strip()]
+        if used:
+            note = (
+                "used by: " + ", ".join(used)
+                if lang == "en"
+                else "作用于: " + "、".join(used)
+            )
+            lines.append(f"/* {note} */")
+        lines.append("")
+    for tr in motion_css.get("transitions") or []:
+        if not isinstance(tr, dict):
+            continue
+        css = str(tr.get("css") or "").strip()
+        if not css:
+            continue
+        lines.append(css)
+        bits: list[str] = []
+        duration = str(tr.get("duration") or "").strip()
+        if duration:
+            bits.append(duration)
+        triggers = [str(t).strip() for t in (tr.get("triggers") or []) if str(t).strip()]
+        if triggers:
+            bits.append("/".join(triggers))
+        if bits:
+            lines.append(f"/* {' · '.join(bits)} */")
+        lines.append("")
+    omitted = [str(x).strip() for x in (motion_css.get("omitted") or []) if str(x).strip()]
+    if omitted:
+        label = "omitted" if lang == "en" else "未收录"
+        lines.append(f"/* {label}: {', '.join(omitted)} */")
+    return "\n".join(lines).strip()
+
+
 def assemble_replication_prompt(card: dict[str, Any], *, lang: str = "en") -> str:
     """Build one full prompt from a Research Card. Empty sections omitted."""
     if not isinstance(card, dict):
@@ -123,6 +169,7 @@ def assemble_replication_prompt(card: dict[str, Any], *, lang: str = "en") -> st
             _pair_notes(pairs, "hover_cursor"),
         ),
         "other": _pair_notes(pairs, "interaction"),
+        "motion_css": format_motion_css(frontend.get("motion_css"), lang=lang),
         "frontend": _frontend_block(frontend, lang),
     }
 

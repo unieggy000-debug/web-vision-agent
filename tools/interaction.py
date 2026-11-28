@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright
 
 from tools.page_settle import settle_page
 from tools.vision import analyze_interaction
+from tools.url_safety import assert_final_page_url, install_navigation_guard, validate_public_url
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SCREENSHOTS_DIR = PROJECT_ROOT / "screenshots"
@@ -262,7 +263,10 @@ def inspect_interaction(url: str) -> dict:
     if not (url or "").strip():
         return _fail(url or "", "Empty URL.")
 
-    url = url.strip()
+    try:
+        url = validate_public_url(url, resolve_dns=True)
+    except ValueError as exc:
+        return _fail("", f"Unsafe URL: {exc}")
     playwright = None
     browser = None
     flat_paths: list[str] = []
@@ -273,7 +277,9 @@ def inspect_interaction(url: str) -> dict:
         playwright = sync_playwright().start()
         browser = playwright.chromium.launch(headless=True)
         page = browser.new_page(viewport={"width": 1440, "height": 900})
+        install_navigation_guard(page)
         page.goto(url, wait_until="domcontentloaded", timeout=GOTO_TIMEOUT_MS)
+        url = assert_final_page_url(page)
         settle_page(page)
         page.wait_for_timeout(WAIT_MS)
 

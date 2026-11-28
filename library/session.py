@@ -6,6 +6,8 @@ Cancel is a cooperative flag read by the loop before each _ask_llm call.
 
 from __future__ import annotations
 
+from tools.security import redact_text
+
 import threading
 from typing import Any, Callable
 
@@ -158,7 +160,7 @@ def _worker(goal: str) -> None:
         _ingest_saved_cases(saved)
         ingest_error = None
     except Exception as exc:
-        ingest_error = f"{type(exc).__name__}: {exc}"
+        ingest_error = redact_text(f"{type(exc).__name__}: {exc}")
 
     with _lock:
         _state["run_id"] = run_id
@@ -169,7 +171,14 @@ def _worker(goal: str) -> None:
             _state["status"] = STATUS_IDLE
             _state["message"] = "Stopped. Saved cases were kept."
             _state["message_key"] = "msg_cancelled"
-        elif stop_status == "llm_error":
+        elif stop_status == "partial_coverage":
+            _state["status"] = STATUS_FAILED
+            _state["message"] = "Only partial visual research was completed; full-page coverage is unverified."
+            _state["message_key"] = "msg_partial_coverage"
+        elif stop_status in {
+            "llm_error", "invalid_model_response", "tool_error", "finish_validation_exhausted",
+            "stopped_repeated_actions",
+        }:
             _state["status"] = STATUS_FAILED
             _state["message"] = "Research failed."
             _state["message_key"] = "msg_failed"
@@ -195,6 +204,6 @@ def _worker(goal: str) -> None:
 def _finish_failed(exc: BaseException) -> None:
     with _lock:
         _state["status"] = STATUS_FAILED
-        _state["error"] = f"{type(exc).__name__}: {exc}"
+        _state["error"] = redact_text(f"{type(exc).__name__}: {exc}")
         _state["message"] = "Research failed."
         _state["message_key"] = "msg_failed"

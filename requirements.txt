@@ -1,6 +1,7 @@
-openai
-playwright
-python-dotenv
-tavily-python
-supabase
-fastembed
+openai==3.14.1
+playwright==1.63.0
+python-dotenv==1.2.3
+tavily-python==0.8.3
+supabase==2.31.0
+fastembed==0.8.0
+pillow==12.3.0

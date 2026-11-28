@@ -7,7 +7,7 @@ import json
 from typing import Any
 
 from library.index import category_record, load_index, site_by_id, sites_for_category
-from library.replication_prompt import assemble_replication_prompt
+from library.replication_prompt import assemble_replication_prompt, format_motion_css
 from library.search import filter_categories, filter_sites
 from library.session import STATUS_RUNNING, STATUS_STOPPING, get_session
 from reports.presentation import (
@@ -62,6 +62,7 @@ I18N = {
         "no_hero": "No screenshot available",
         "empty_case_notes": "This card has no written visual notes. Only captured screenshots are shown.",
         "back": "Back to style",
+        "motion_css": "Motion CSS",
         "not_found": "Not found",
         "before": "Before",
         "after": "After",
@@ -71,6 +72,7 @@ I18N = {
         "msg_completed_none": "Finished, but no new sites were saved. Try a specific URL, or run again.",
         "msg_completed_partial": "Stopped at an emergency ceiling. Some requested styles may still be missing.",
         "msg_failed": "Research failed.",
+        "msg_partial_coverage": "Only partial visual research was completed; full-page coverage is unverified.",
         "msg_cancelled": "Stopped. Saved cases were kept.",
     },
     "zh": {
@@ -107,6 +109,7 @@ I18N = {
         "no_hero": "暂无截图",
         "empty_case_notes": "这张卡片没有文字分析，只有当时留下的截图。",
         "back": "返回风格",
+        "motion_css": "动画 CSS",
         "not_found": "未找到",
         "before": "之前",
         "after": "之后",
@@ -116,6 +119,7 @@ I18N = {
         "msg_completed_none": "任务结束，但没有保存新网站。可换一个具体 URL 再试。",
         "msg_completed_partial": "因紧急兜底停止。目标里的部分风格可能还没收集到。",
         "msg_failed": "调研失败。",
+        "msg_partial_coverage": "仅完成部分视觉调研，整页覆盖尚未验证。",
         "msg_cancelled": "已停止。已保存的卡片仍会保留。",
     },
 }
@@ -500,6 +504,16 @@ def render_case_page(
     if code_bits:
         code_html = "<pre class='code'><code>" + _esc("\n".join(code_bits)) + "</code></pre>"
 
+    motion_en = format_motion_css(frontend.get("motion_css"), lang="en")
+    motion_zh = format_motion_css(frontend.get("motion_css"), lang="zh")
+    motion_html = ""
+    if motion_en:
+        motion_html = (
+            "<pre class='code'><code class='js-lang' "
+            f"data-en='{_esc(motion_en)}' data-zh='{_esc(motion_zh)}'>"
+            f"{_esc(motion_en)}</code></pre>"
+        )
+
     prompt_en = assemble_replication_prompt(card, lang="en")
     prompt_zh = assemble_replication_prompt(card, lang="zh")
 
@@ -558,6 +572,7 @@ def render_case_page(
                 )
                 + _ba_block(pairs, "hover_cursor"),
             ),
+            _section("Motion CSS", "动画 CSS", motion_html),
             _section(
                 "Interaction",
                 "其他互动",

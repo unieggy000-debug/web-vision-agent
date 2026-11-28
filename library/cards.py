@@ -10,6 +10,7 @@ from typing import Any
 
 from tools.memory import FETCH_LIMIT, TABLE
 from tools.supabase_client import get_supabase
+from tools.security import redact_data, redact_text
 
 _SELECT = (
     "id,title,url,screenshots,visual,interaction,frontend,replication,created_at"
@@ -17,12 +18,12 @@ _SELECT = (
 
 
 def _safe_error(exc: BaseException) -> str:
-    return f"{type(exc).__name__}: {exc}"
+    return redact_text(f"{type(exc).__name__}: {exc}")
 
 
 def _card_view(row: dict[str, Any]) -> dict[str, Any]:
     """Full card for Library pages. Includes created_at. No LLM truncation."""
-    return {
+    return redact_data({
         "id": row.get("id") or "",
         "title": row.get("title") or "",
         "url": row.get("url") or "",
@@ -38,7 +39,7 @@ def _card_view(row: dict[str, Any]) -> dict[str, Any]:
         if isinstance(row.get("replication"), dict)
         else {},
         "created_at": row.get("created_at") or "",
-    }
+    })
 
 
 def list_all_research_cards() -> dict[str, Any]:

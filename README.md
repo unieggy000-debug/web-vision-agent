@@ -58,7 +58,8 @@ cp .env.example .env
 | --- | --- |
 | `DEEPSEEK_API_KEY` 或 `OPENAI_API_KEY` | 你的 AI Key（二选一即可） |
 | `OPENAI_BASE_URL` | 接口地址，例如 `https://api.deepseek.com` 或 `https://api.openai.com/v1` |
-| `OPENAI_MODEL` | 模型名，例如 `deepseek-chat` 或 `gpt-4o` |
+| `OPENAI_MODEL` | 模型名，例如当前项目验证使用的 `deepseek-flash` |
+| `AGENT_TOOL_MODE` | 默认 `function_calling`；需要对照旧协议时设为 `json` |
 | `TAVILY_API_KEY` | 你的 Tavily Key |
 | `SUPABASE_URL` | 你的项目 URL（Settings → API） |
 | `SUPABASE_KEY` | 你的 **anon public** key（同一页） |
@@ -97,6 +98,17 @@ python main.py "找两个粗野主义风格的真实网站并保存"
 ```
 
 截图会保存在本机 `screenshots/`，案例正文在你的 Supabase 里。首页分类列表来自本地 `data/library_index.json`（由案例自动生成，丢了可以重建）。这些本地文件都不会进 Git。
+
+### 当前 Agent 如何工作
+
+- 决策模型默认通过原生 Function Calling 选择一个工具；工具仍由 Python 白名单执行。旧的自然语言 JSON 决策模式保留为对照实验。
+- 浏览器仅允许公开 HTTP(S) 网站，导航和重定向都会拒绝私网、带凭据 URL、敏感签名参数和异常端口。
+- 长页面先动态滚动触发延迟内容，再保存带重叠的分段截图及 coverage metadata。整页图缺失内容时，视觉模型改用有效的顶部/中部/底部代表性分段。
+- `save_case` 不直接相信模型拼装的数据。视觉、交互、前端证据和截图路径必须来自本次运行中同 URL 的成功工具结果，并记录来源步骤后才允许写库。
+- 案例写入后继续生成 Embedding；`finished` 只代表控制流结束，最终业务状态仍需同时检查案例、Embedding 和视觉覆盖。
+
+协议和资产沉淀细节见 [`docs/V0_4_FUNCTION_CALLING_AB.md`](docs/V0_4_FUNCTION_CALLING_AB.md) 与
+[`docs/V0_5_VISUAL_ASSET_PIPELINE.md`](docs/V0_5_VISUAL_ASSET_PIPELINE.md)。
 
 ---
 
